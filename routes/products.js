@@ -3,6 +3,7 @@ const router = express.Router();
 const {
     getProducts,
     getProduct,
+    getMarketStats,
     createProductForm,
     createProduct,
     deleteProduct,
@@ -33,6 +34,7 @@ router.post('/', protect, (req, res, next) => {
 }, createProduct);
 router.post('/orders', protect, createLimitOrder);
 router.post('/orders/:id/delete', protect, deleteLimitOrder);
+router.get('/:id/market-stats', getMarketStats);
 router.get('/:id', getProduct);
 
 router.post('/:id/delete', protect, deleteProduct);
