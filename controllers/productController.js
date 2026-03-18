@@ -56,6 +56,65 @@ exports.getProduct = async (req, res) => {
     }
 };
 
+// Market Stats — category-based live pricing for the chart
+exports.getMarketStats = async (req, res) => {
+    try {
+        const product = await Product.findById(req.params.id);
+        if (!product) {
+            return res.status(404).json({ success: false, error: 'Product not found' });
+        }
+
+        const category = product.category;
+        const basePrice = product.price;
+
+        // Count products in this category vs ALL products globally
+        const totalInCategory = await Product.countDocuments({ category });
+        const totalGlobal = await Product.countDocuments();
+
+        // Category's share of the global market (0–100%)
+        const categoryPct = totalGlobal > 0
+            ? (totalInCategory / totalGlobal) * 100
+            : 50; // default to neutral if no data
+
+        // Price computation based on category share of global market:
+        //   categoryPct <= 50%  →  price dips below base:  base * (0.85 + 0.15 * pct/50)
+        //   categoryPct >  50%  →  price meets/exceeds base: base * (1.0 + 0.05 * (pct-50)/50)
+        // Low share = scarce category = cheaper price
+        // High share = dominant category = higher price
+        let livePrice;
+        if (categoryPct <= 50) {
+            livePrice = basePrice * (0.85 + 0.15 * (categoryPct / 50));
+        } else {
+            livePrice = basePrice * (1.0 + 0.05 * ((categoryPct - 50) / 50));
+        }
+
+        // Round to 2 decimals
+        livePrice = Math.round(livePrice * 100) / 100;
+
+        const changePct = ((livePrice - basePrice) / basePrice) * 100;
+
+        // Fetch active limit orders for this category (for the order book)
+        const limitOrders = await LimitOrder.find({
+            sector: { $regex: new RegExp('^' + category + '$', 'i') },
+            status: 'ACTIVE'
+        }).populate('user', 'name studentId').sort({ maxPrice: -1 }).limit(10);
+
+        res.json({
+            category,
+            basePrice,
+            livePrice,
+            changePct: Math.round(changePct * 100) / 100,
+            totalInCategory,
+            totalGlobal,
+            categoryPct: Math.round(categoryPct * 100) / 100,
+            limitOrders
+        });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ success: false, error: 'Server Error' });
+    }
+};
+
 exports.createProductForm = (req, res) => {
     res.render('products/create', { title: 'Sell Item', user: req.user });
 };
